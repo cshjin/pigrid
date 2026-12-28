@@ -41,6 +41,7 @@ class PinnLayer(nn.Module):
         self._register_buffer("Map_g", true_system["Map_g"])
         self._register_buffer("Map_L", true_system["Map_L"])
         self._register_buffer("L_limit", true_system["L_limit"])
+        self._register_buffer("L_limit_mask", true_system["L_limit"] > 0)
         self._register_buffer("Y", true_system["Y"])
         self._register_buffer("Yconj", true_system["Yconj"])
         self._register_buffer("Ybr", true_system["Ybr"])
@@ -128,8 +129,11 @@ class PinnLayer(nn.Module):
             branch_current[:, : self.n_line].square()
             + branch_current[:, self.n_line : 2 * self.n_line].square()
         )
+        line_flow_residual = (
+            branch_current_squared - self.L_limit.square()
+        )
         KKT_error = KKT_error + torch.sum(
-            F.relu(branch_current_squared - self.L_limit.square()), dim=1
+            F.relu(line_flow_residual) * self.L_limit_mask, dim=1
         )
 
         KKT_error = KKT_error + torch.sum(
@@ -152,11 +156,12 @@ class PinnLayer(nn.Module):
             ),
             dim=1,
         )
+        line_dual_residual = (
+            n_o_mu_i_u * line_flow_residual * self.L_limit_mask
+            + n_o_mu_i_u * (1 - self.L_limit_mask)
+        )
         KKT_error = KKT_error + torch.sum(
-            torch.abs(
-                n_o_mu_i_u * (branch_current_squared - self.L_limit.square())
-            ),
-            dim=1,
+            torch.abs(line_dual_residual), dim=1
         )
 
         generation_stationarity = (

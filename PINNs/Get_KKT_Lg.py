@@ -22,6 +22,7 @@ def Get_KKT_Lg(n_bus,P_Loads,P_Gens,Volts):
     Ybr = simulation_parameters['true_system']['Ybr']
     IM=simulation_parameters['true_system']['IM']
     L_limit=np.transpose(simulation_parameters['true_system']['L_limit'])
+    L_limit_mask=np.ravel(L_limit > 0)
     C_Pg=simulation_parameters['true_system']['C_Pg']
     
     Gen_max=simulation_parameters['true_system']['Gen_max']
@@ -83,6 +84,8 @@ def Get_KKT_Lg(n_bus,P_Loads,P_Gens,Volts):
         Ib=np.zeros((2*n_line,2*n_bus))
         Ib=(Ybr@IM).reshape(2*n_line,2*n_bus)
         for l in range(n_line):
+            if not L_limit_mask[l]:
+                continue
             M=np.zeros((2*n_line,2*n_line))
             M[l,l]=1
             M[n_line+l,n_line+l]=1          
@@ -143,6 +146,10 @@ def Get_KKT_Lg(n_bus,P_Loads,P_Gens,Volts):
         epsi=0.001 #(a 0.1 % of max value is considered to compensate the calculation errors)  
         Ibr = Ybr@(IM@V)
         for l in range(n_line):
+            if not L_limit_mask[l]:
+                A[row,mu_i_up_srt+l] = 1
+                row+=1
+                continue
             M=np.zeros((2*n_line,2*n_line))
             M[l,l]=1
             M[n_line+l,n_line+l]=1

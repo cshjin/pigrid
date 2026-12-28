@@ -11,6 +11,7 @@ from PINNs.DenseCoreNetwork import DenseCoreNetwork
 from PINNs.PinnLayer import PinnLayer
 from PINNs.PinnModel import PinnModel
 from PINNs.create_data import create_data
+from PINNs.create_example_parameters import create_example_parameters
 
 
 def example_parameters():
@@ -71,6 +72,14 @@ class Frame:
 
 
 class DataPreparationTest(unittest.TestCase):
+    def test_ieee_14_bus_parameters_are_supported(self):
+        parameters = create_example_parameters(14)
+
+        self.assertEqual(parameters["general"]["n_bus"], 14)
+        self.assertEqual(parameters["general"]["n_line"], 20)
+        self.assertEqual(parameters["general"]["n_gbus"], 5)
+        self.assertEqual(parameters["general"]["n_lbus"], 11)
+
     def test_dual_outputs_are_normalized_with_correct_shapes(self):
         inputs = np.ones((3, 4))
         voltages = np.ones((2, 4))
@@ -158,6 +167,38 @@ class DenseCoreNetworkTest(unittest.TestCase):
 
 
 class PinnLayerTest(unittest.TestCase):
+    def test_unrestricted_line_limits_are_not_violations(self):
+        parameters = example_parameters()
+        parameters["true_system"]["L_limit"] = np.zeros((1, 1))
+        parameters["true_system"]["Ybr"] = np.eye(2)
+        parameters["true_system"]["IM"] = np.array(
+            [
+                [1.0, 0.0, 0.0, 0.0],
+                [0.0, 0.0, 1.0, 0.0],
+            ]
+        )
+        layer = PinnLayer(parameters)
+        common_arguments = (
+            torch.tensor([[1.0, 1.0, 0.0, 0.0]]),
+            torch.zeros((1, 2)),
+            torch.zeros((1, 4)),
+            torch.zeros((1, 4)),
+            torch.zeros((1, 2)),
+            torch.zeros((1, 2)),
+            torch.zeros((1, 2)),
+            torch.zeros((1, 2)),
+        )
+
+        zero_dual_residual = layer.Get_KKT_error(
+            *common_arguments, torch.zeros((1, 1))
+        )
+        positive_dual_residual = layer.Get_KKT_error(
+            *common_arguments, torch.full((1, 1), 2.0)
+        )
+
+        self.assertAlmostEqual(zero_dual_residual.item(), 1.0)
+        self.assertAlmostEqual(positive_dual_residual.item(), 3.0)
+
     def test_power_flow_errors_match_quadratic_form_without_cubic_buffers(self):
         parameters = example_parameters()
         parameters["true_system"]["Y"] = np.array(

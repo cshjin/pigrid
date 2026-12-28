@@ -1,6 +1,6 @@
 import numpy as np
-import pandas as pd
-from PINNs.Get_KKT_Lg import Get_KKT_Lg 
+from PINNs.Get_KKT_Lg import Get_KKT_Lg
+from PINNs.data_io import load_nn_array
 
 def create_test_data(simulation_parameters):
     n_bus = simulation_parameters['general']['n_bus']
@@ -14,16 +14,16 @@ def create_test_data(simulation_parameters):
     
     Lg_Max=simulation_parameters['Lg_Max']
     
-    L_Val=pd.read_csv('Data_File/'+str(n_bus)+'/NN_input.csv').to_numpy()[n_total:n_total+n_test_data_points][:]
+    L_Val=load_nn_array(n_bus, 'NN_input')[n_total:n_total+n_test_data_points]
     L_type_data = np.ones((n_test_data_points, 1))
 
     x_test = [np.concatenate([L_Val], axis=0),
                   np.concatenate([L_type_data], axis=0)]
     
-    results_v = pd.read_csv('Data_File/'+str(n_bus)+'/NN_output_V.csv').to_numpy()[n_total:n_total+n_test_data_points][:]
+    results_v = load_nn_array(n_bus, 'NN_output_V')[n_total:n_total+n_test_data_points]
     y_volt_data = np.array(results_v) 
 
-    results_pq = pd.read_csv('Data_File/'+str(n_bus)+'/NN_output_PQ.csv').to_numpy()[n_total:n_total+n_test_data_points][:]
+    results_pq = load_nn_array(n_bus, 'NN_output_PQ')[n_total:n_total+n_test_data_points]
     y_PQ_data = np.array(results_pq) 
 
     KKT_Lg=Get_KKT_Lg(n_bus,L_Val,results_pq,results_v)

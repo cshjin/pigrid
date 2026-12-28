@@ -12,6 +12,7 @@ from PINNs.PinnLayer import PinnLayer
 from PINNs.PinnModel import PinnModel
 from PINNs.create_data import create_data
 from PINNs.create_example_parameters import create_example_parameters
+from PINNs.data_io import load_nn_array
 
 
 def example_parameters():
@@ -80,6 +81,37 @@ class DataPreparationTest(unittest.TestCase):
         self.assertEqual(parameters["general"]["n_gbus"], 5)
         self.assertEqual(parameters["general"]["n_lbus"], 11)
 
+    def test_nn_array_cache_matches_csv_and_refreshes_when_csv_changes(self):
+        load_nn_array.cache_clear()
+        self.addCleanup(load_nn_array.cache_clear)
+        original_directory = Path.cwd()
+        with tempfile.TemporaryDirectory() as directory:
+            try:
+                os.chdir(directory)
+                data_dir = Path("Data_File") / "7"
+                data_dir.mkdir(parents=True)
+                csv_path = data_dir / "NN_input.csv"
+                csv_path.write_text("a,b\n1.5,2.5\n3.5,4.5\n")
+
+                first = load_nn_array(7, "NN_input")
+                self.assertTrue((data_dir / ".cache" / "NN_input.npy").exists())
+                np.testing.assert_array_equal(first, [[1.5, 2.5], [3.5, 4.5]])
+
+                load_nn_array.cache_clear()
+                np.testing.assert_array_equal(
+                    load_nn_array(7, "NN_input"), first
+                )
+
+                csv_path.write_text("a,b\n9.0,8.0\n")
+                future = csv_path.stat().st_mtime + 10
+                os.utime(csv_path, (future, future))
+                load_nn_array.cache_clear()
+                np.testing.assert_array_equal(
+                    load_nn_array(7, "NN_input"), [[9.0, 8.0]]
+                )
+            finally:
+                os.chdir(original_directory)
+
     def test_dual_outputs_are_normalized_with_correct_shapes(self):
         inputs = np.ones((3, 4))
         voltages = np.ones((2, 4))
@@ -99,12 +131,14 @@ class DataPreparationTest(unittest.TestCase):
             "data_creation": {"n_data_points": 2, "n_collocation": 1},
         }
         original_directory = Path.cwd()
+        load_nn_array.cache_clear()
+        self.addCleanup(load_nn_array.cache_clear)
         with tempfile.TemporaryDirectory() as directory:
             try:
                 os.chdir(directory)
                 with (
                     patch(
-                        "PINNs.create_data.pd.read_csv",
+                        "PINNs.data_io.pd.read_csv",
                         side_effect=read_csv,
                     ),
                     patch(

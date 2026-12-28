@@ -1,9 +1,9 @@
 from pathlib import Path
 
 import numpy as np
-import pandas as pd
 
 from PINNs.Get_KKT_Lg import Get_KKT_Lg
+from PINNs.data_io import load_nn_array
 
 
 def create_data(simulation_parameters):
@@ -15,8 +15,7 @@ def create_data(simulation_parameters):
     n_data_points = simulation_parameters["data_creation"]["n_data_points"]
     n_total = n_data_points + n_collocation
 
-    data_dir = Path("Data_File") / str(n_bus)
-    load_values = pd.read_csv(data_dir / "NN_input.csv").to_numpy()[:n_total]
+    load_values = load_nn_array(n_bus, "NN_input")[:n_total]
     load_types = np.concatenate(
         [
             np.ones((n_data_points, 1)),
@@ -26,17 +25,13 @@ def create_data(simulation_parameters):
     )
     x_training = [load_values, load_types]
 
-    voltage_data = pd.read_csv(data_dir / "NN_output_V.csv").to_numpy()[
-        :n_data_points
-    ]
+    voltage_data = load_nn_array(n_bus, "NN_output_V")[:n_data_points]
     y_voltage = np.concatenate(
         [voltage_data, np.zeros((n_collocation, 2 * n_bus))],
         axis=0,
     )
 
-    generation_data = pd.read_csv(
-        data_dir / "NN_output_PQ.csv"
-    ).to_numpy()[:n_data_points]
+    generation_data = load_nn_array(n_bus, "NN_output_PQ")[:n_data_points]
     y_generation = np.concatenate(
         [generation_data, np.zeros((n_collocation, 2 * n_gbus))],
         axis=0,

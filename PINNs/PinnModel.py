@@ -204,10 +204,11 @@ class PinnModel(nn.Module):
         return result
 
     def get_weights(self):
-        return [
-            parameter.detach().cpu().numpy()
-            for parameter in self.parameters()
-        ]
+        weights = []
+        for parameter in self.parameters():
+            value = parameter.detach().cpu().numpy()
+            weights.append(value.T if value.ndim == 2 else value)
+        return weights
 
     def call(self, inputs, **kwargs):
         return self.forward(inputs)

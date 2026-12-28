@@ -34,7 +34,8 @@ class PinnModel(nn.Module):
             w1 * 10**-6,
             w2 * 10**-5,
         )
-        self.optimizer = torch.optim.Adam(self.parameters())
+        self.optimizer = None
+        self._optimizer_signature = ()
 
     def forward(self, inputs):
         if hasattr(inputs, "x") and hasattr(inputs, "x_type"):
@@ -74,14 +75,15 @@ class PinnModel(nn.Module):
             loss = loss + weight * F.l1_loss(prediction, target)
         return loss
 
-    @staticmethod
-    def _as_tensors(values):
-        return tuple(torch.as_tensor(value, dtype=torch.float32) for value in values)
+    def _as_tensors(self, values):
+        dtype = next(self.parameters()).dtype
+        return tuple(torch.as_tensor(value, dtype=dtype) for value in values)
 
     def _make_data_list(self, inputs, targets):
+        dtype = next(self.parameters()).dtype
         load_values, sample_type = inputs
-        load_values = torch.as_tensor(load_values, dtype=torch.float32)
-        sample_type = torch.as_tensor(sample_type, dtype=torch.float32)
+        load_values = torch.as_tensor(load_values, dtype=dtype)
+        sample_type = torch.as_tensor(sample_type, dtype=dtype)
         targets = self._as_tensors(targets)
 
         if load_values.ndim != 2 or sample_type.ndim != 2:
@@ -115,6 +117,17 @@ class PinnModel(nn.Module):
             index += 1
         return tuple(targets)
 
+    def _get_optimizer(self):
+        parameters = tuple(self.parameters())
+        signature = tuple(
+            (id(parameter), parameter.dtype, parameter.device)
+            for parameter in parameters
+        )
+        if self.optimizer is None or signature != self._optimizer_signature:
+            self.optimizer = torch.optim.Adam(parameters)
+            self._optimizer_signature = signature
+        return self.optimizer
+
     def fit(
         self,
         x,
@@ -131,6 +144,7 @@ class PinnModel(nn.Module):
         )
         losses = []
         self.train()
+        optimizer = self._get_optimizer()
 
         for epoch in range(epochs):
             total_loss = 0.0
@@ -140,9 +154,9 @@ class PinnModel(nn.Module):
                 targets = self._targets_from_batch(batch)
                 loss = self.compute_loss(predictions, targets)
 
-                self.optimizer.zero_grad(set_to_none=True)
+                optimizer.zero_grad(set_to_none=True)
                 loss.backward()
-                self.optimizer.step()
+                optimizer.step()
 
                 batch_samples = batch.num_graphs
                 total_loss += loss.detach().item() * batch_samples
@@ -180,8 +194,9 @@ class PinnModel(nn.Module):
         return loss
 
     def predict(self, x, batch_size=32, verbose=0):
+        dtype = next(self.parameters()).dtype
         dummy_targets = [
-            torch.empty((np.shape(x[0])[0], 0), dtype=torch.float32)
+            torch.empty((np.shape(x[0])[0], 0), dtype=dtype)
             for _ in self.loss_weights
         ]
         data_loader = DataLoader(

@@ -58,29 +58,30 @@ class PinnLayer(nn.Module):
         for index, value in enumerate(lg_max):
             self._register_buffer(f"Lg_Max_{index}", value)
 
-        self._create_power_flow_matrices()
-
     def _register_buffer(self, name, value):
         tensor = torch.tensor(value, dtype=torch.float32)
         self.register_buffer(name, tensor)
 
-    def _create_power_flow_matrices(self):
-        power_count = self.n_bus - 1
-        h_p = torch.zeros(
-            (power_count, 2 * self.n_bus, 2 * self.n_bus), dtype=torch.float32
-        )
-        h_q = torch.zeros_like(h_p)
-        for index in range(power_count):
-            h_p[index, index] = self.Y[index]
-            h_p[index, self.n_bus + index] = self.Y[self.n_bus + index]
-            h_q[index, index] = self.Yconj[index]
-            h_q[index, self.n_bus + index] = self.Yconj[self.n_bus + index]
-        self.register_buffer("H_p", h_p)
-        self.register_buffer("H_q", h_q)
-
     @property
     def Lg_Max(self):
         return tuple(getattr(self, f"Lg_Max_{index}") for index in range(6))
+
+    def _get_power_flow_errors(self, Volt, P_Gens, P_Loads):
+        net_injection = (P_Loads @ self.Map_L) - (P_Gens @ self.Map_g)
+        real_products = Volt * (Volt @ self.Y.t())
+        imaginary_products = Volt * (Volt @ self.Yconj.t())
+
+        active_power = (
+            real_products[:, : self.n_bus - 1]
+            + real_products[:, self.n_bus : 2 * self.n_bus - 1]
+            + net_injection[:, : self.n_bus - 1]
+        )
+        reactive_power = (
+            imaginary_products[:, : self.n_bus - 1]
+            + imaginary_products[:, self.n_bus : 2 * self.n_bus - 1]
+            + net_injection[:, self.n_bus : 2 * self.n_bus - 1]
+        )
+        return active_power, reactive_power
 
     def Get_KKT_error(
         self,
@@ -97,17 +98,10 @@ class PinnLayer(nn.Module):
         reference_bus = int(self.g_bus[0]) - 1
         KKT_error = torch.abs(Volt[:, self.n_bus + reference_bus])
 
-        net_injection = (P_Loads @ self.Map_L) - (P_Gens @ self.Map_g)
-
         if self.n_bus > 1:
-            active_power = torch.einsum(
-                "bi,kij,bj->bk", Volt, self.H_p, Volt
+            active_power, reactive_power = self._get_power_flow_errors(
+                Volt, P_Gens, P_Loads
             )
-            reactive_power = torch.einsum(
-                "bi,kij,bj->bk", Volt, self.H_q, Volt
-            )
-            active_power += net_injection[:, : self.n_bus - 1]
-            reactive_power += net_injection[:, self.n_bus : 2 * self.n_bus - 1]
             KKT_error = KKT_error + torch.sum(torch.abs(active_power), dim=1)
             KKT_error = KKT_error + torch.sum(torch.abs(reactive_power), dim=1)
 

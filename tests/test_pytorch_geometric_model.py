@@ -157,6 +157,84 @@ class DenseCoreNetworkTest(unittest.TestCase):
         self.assertTrue(all(output.dtype == torch.float64 for output in outputs))
 
 
+class PinnLayerTest(unittest.TestCase):
+    def test_power_flow_errors_match_quadratic_form_without_cubic_buffers(self):
+        parameters = example_parameters()
+        parameters["true_system"]["Y"] = np.array(
+            [
+                [1.0, 2.0, -1.0, 0.5],
+                [3.0, -2.0, 0.25, 4.0],
+                [-0.5, 1.5, 2.5, -3.0],
+                [4.5, 0.75, -2.0, 1.25],
+            ]
+        )
+        parameters["true_system"]["Yconj"] = np.array(
+            [
+                [-1.0, 0.5, 3.0, 2.0],
+                [0.25, 1.5, -4.0, -0.5],
+                [2.5, -1.0, 0.75, 3.5],
+                [-2.0, 4.0, 1.25, -3.5],
+            ]
+        )
+        layer = PinnLayer(parameters)
+        voltage = torch.tensor(
+            [
+                [1.2, -0.3, 0.4, 0.1],
+                [0.8, 0.2, -0.5, 0.9],
+            ]
+        )
+        generation = torch.tensor([[0.2, -0.1], [0.7, 0.3]])
+        loads = torch.tensor(
+            [
+                [0.4, -0.2, 0.1, 0.3],
+                [0.5, 0.25, -0.6, 0.2],
+            ]
+        )
+
+        active, reactive = layer._get_power_flow_errors(
+            voltage, generation, loads
+        )
+
+        net_injection = (
+            loads @ layer.Map_L
+        ) - (
+            generation @ layer.Map_g
+        )
+        expected_active = []
+        expected_reactive = []
+        for index in range(layer.n_bus - 1):
+            selector = torch.zeros(
+                (2 * layer.n_bus, 2 * layer.n_bus)
+            )
+            selector[index, index] = 1.0
+            selector[layer.n_bus + index, layer.n_bus + index] = 1.0
+
+            active_matrix = selector @ layer.Y
+            reactive_matrix = selector @ layer.Yconj
+            active_term = torch.diag(
+                (voltage @ active_matrix) @ voltage.t()
+            )
+            reactive_term = torch.diag(
+                (voltage @ reactive_matrix) @ voltage.t()
+            )
+            expected_active.append(
+                active_term + net_injection[:, index]
+            )
+            expected_reactive.append(
+                reactive_term
+                + net_injection[:, layer.n_bus + index]
+            )
+
+        torch.testing.assert_close(
+            active, torch.stack(expected_active, dim=1)
+        )
+        torch.testing.assert_close(
+            reactive, torch.stack(expected_reactive, dim=1)
+        )
+        self.assertNotIn("H_p", layer.state_dict())
+        self.assertNotIn("H_q", layer.state_dict())
+
+
 class PinnModelTest(unittest.TestCase):
     def setUp(self):
         self.model = PinnModel(0.05, 0.05, example_parameters())
@@ -198,6 +276,110 @@ class PinnModelTest(unittest.TestCase):
 
         self.assertEqual(tuple(residual.shape), (1, 1))
         self.assertAlmostEqual(residual.item(), 1.0)
+
+    def test_optimizer_is_created_lazily_and_reused_after_conversion(self):
+        samples = np.ones((3, 4))
+        sample_types = np.ones((3, 1))
+        targets = [
+            np.zeros((3, 4)),
+            np.zeros((3, 2)),
+            np.zeros((3, 4)),
+            np.zeros((3, 2)),
+            np.zeros((3, 2)),
+            np.zeros((3, 2)),
+            np.zeros((3, 2)),
+            np.zeros((3, 1)),
+            np.zeros((3, 1)),
+        ]
+
+        self.model.double()
+        self.assertIsNone(self.model.optimizer)
+
+        self.model.fit(
+            [samples, sample_types],
+            targets,
+            epochs=1,
+            batch_size=2,
+        )
+        optimizer = self.model.optimizer
+        optimizer_parameters = [
+            parameter
+            for group in optimizer.param_groups
+            for parameter in group["params"]
+        ]
+        model_parameters = list(self.model.parameters())
+
+        self.assertTrue(
+            all(
+                optimizer_parameter is model_parameter
+                for optimizer_parameter, model_parameter in zip(
+                    optimizer_parameters, model_parameters
+                )
+            )
+        )
+        self.assertTrue(
+            all(parameter.dtype == torch.float64 for parameter in optimizer_parameters)
+        )
+        self.assertGreater(len(optimizer.state), 0)
+
+        self.model.fit(
+            [samples, sample_types],
+            targets,
+            epochs=1,
+            batch_size=2,
+        )
+        self.assertIs(self.model.optimizer, optimizer)
+
+    def test_batched_double_precision_matches_direct_inference(self):
+        precise_value = np.float64(1.0) + np.float64(2.0**-40)
+        samples = np.full((2, 4), precise_value, dtype=np.float64)
+        sample_types = np.ones((2, 1), dtype=np.float64)
+        targets = [
+            np.full((2, 4), precise_value, dtype=np.float64),
+            np.full((2, 2), precise_value, dtype=np.float64),
+            np.full((2, 4), precise_value, dtype=np.float64),
+            np.full((2, 2), precise_value, dtype=np.float64),
+            np.full((2, 2), precise_value, dtype=np.float64),
+            np.full((2, 2), precise_value, dtype=np.float64),
+            np.full((2, 2), precise_value, dtype=np.float64),
+            np.full((2, 1), precise_value, dtype=np.float64),
+            np.full((2, 1), precise_value, dtype=np.float64),
+        ]
+        self.model.double()
+
+        data = self.model._make_data_list(
+            [samples, sample_types], targets
+        )
+        self.assertEqual(data[0].x.dtype, torch.float64)
+        self.assertEqual(data[0].target_0.dtype, torch.float64)
+        self.assertEqual(data[0].x[0, 0].item(), precise_value.item())
+        self.assertEqual(
+            data[0].target_0[0, 0].item(), precise_value.item()
+        )
+
+        self.model.eval()
+        with torch.no_grad():
+            direct_predictions = self.model([samples, sample_types])
+        batched_predictions = self.model.predict(
+            [samples, sample_types],
+            batch_size=1,
+        )
+
+        self.assertTrue(
+            all(
+                prediction.dtype == np.float64
+                for prediction in batched_predictions
+            )
+        )
+        for direct, batched in zip(
+            direct_predictions, batched_predictions
+        ):
+            np.testing.assert_allclose(
+                batched,
+                direct.numpy(),
+                rtol=1e-14,
+                atol=1e-14,
+            )
 
     def test_fit_evaluate_and_predict_work_with_pyg_batches(self):
         samples = np.ones((3, 4))

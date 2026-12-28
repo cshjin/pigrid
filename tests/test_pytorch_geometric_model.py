@@ -453,6 +453,56 @@ class PinnModelTest(unittest.TestCase):
             )
         )
 
+    def test_custom_optimizer_survives_pre_fit_parameter_replacement(self):
+        samples = np.ones((3, 4))
+        sample_types = np.ones((3, 1))
+        targets = [
+            np.zeros((3, 4)),
+            np.zeros((3, 2)),
+            np.zeros((3, 4)),
+            np.zeros((3, 2)),
+            np.zeros((3, 2)),
+            np.zeros((3, 2)),
+            np.zeros((3, 2)),
+            np.zeros((3, 1)),
+            np.zeros((3, 1)),
+        ]
+        optimizer = torch.optim.Adam(self.model.parameters())
+        self.model.optimizer = optimizer
+        previous_mode = (
+            torch.__future__.get_overwrite_module_params_on_conversion()
+        )
+
+        try:
+            torch.__future__.set_overwrite_module_params_on_conversion(True)
+            self.model.double()
+            self.model.fit(
+                [samples, sample_types],
+                targets,
+                epochs=1,
+                batch_size=2,
+            )
+        finally:
+            torch.__future__.set_overwrite_module_params_on_conversion(
+                previous_mode
+            )
+
+        current_parameters = list(self.model.parameters())
+        optimizer_parameters = [
+            parameter
+            for group in optimizer.param_groups
+            for parameter in group["params"]
+        ]
+        self.assertTrue(
+            all(
+                optimizer_parameter is current_parameter
+                for optimizer_parameter, current_parameter in zip(
+                    optimizer_parameters, current_parameters
+                )
+            )
+        )
+        self.assertEqual(len(optimizer.state), len(current_parameters))
+
     def test_batched_double_precision_matches_direct_inference(self):
         precise_value = np.float64(1.0) + np.float64(2.0**-40)
         samples = np.full((2, 4), precise_value, dtype=np.float64)

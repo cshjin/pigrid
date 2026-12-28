@@ -18,7 +18,7 @@ class PinnModel(tf.keras.models.Model):
         loss_weights = [n_t/n_d_p,n_t/n_d_p,w1*10**-6,w1*10**-6,w1*10**-6,w1*10**-6,w1*10**-6,w1*10**-6,w2*10**-5]
 
         self.compile(optimizer=tf.keras.optimizers.Adam(),
-                     loss=tf.keras.losses.mean_absolute_error,
+                     loss=tf.keras.losses.MeanAbsoluteError(),
                      loss_weights=loss_weights)
 
         self.build(input_shape=[(None, 2*n_lbus), (None, 1)])

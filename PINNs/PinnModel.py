@@ -3,7 +3,6 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 from torch_geometric.data import Data
-from torch_geometric.loader import DataLoader
 
 from PINNs.PinnLayer import PinnLayer
 
@@ -92,7 +91,7 @@ class PinnModel(nn.Module):
         dtype = next(self.parameters()).dtype
         return tuple(torch.as_tensor(value, dtype=dtype) for value in values)
 
-    def _make_data_list(self, inputs, targets):
+    def _prepare_tensors(self, inputs, targets):
         dtype = next(self.parameters()).dtype
         load_values, sample_type = inputs
         load_values = torch.as_tensor(load_values, dtype=dtype)
@@ -105,7 +104,12 @@ class PinnModel(nn.Module):
             raise ValueError("Input arrays must contain the same number of samples")
         if any(target.shape[0] != load_values.shape[0] for target in targets):
             raise ValueError("Target arrays must contain the same number of samples")
+        return load_values, sample_type, targets
 
+    def _make_data_list(self, inputs, targets):
+        load_values, sample_type, targets = self._prepare_tensors(
+            inputs, targets
+        )
         data = []
         for index in range(load_values.shape[0]):
             attributes = {
@@ -122,13 +126,25 @@ class PinnModel(nn.Module):
         return data
 
     @staticmethod
-    def _targets_from_batch(batch):
-        targets = []
-        index = 0
-        while hasattr(batch, f"target_{index}"):
-            targets.append(getattr(batch, f"target_{index}"))
-            index += 1
-        return tuple(targets)
+    def _iter_batches(tensors, batch_size, shuffle):
+        n_samples = tensors[0].shape[0]
+        order = torch.randperm(n_samples) if shuffle else None
+        for start in range(0, n_samples, batch_size):
+            if order is None:
+                yield tuple(t[start : start + batch_size] for t in tensors)
+            else:
+                index = order[start : start + batch_size]
+                yield tuple(t[index] for t in tensors)
+
+    def _device_tensors(self, inputs, targets):
+        parameter = next(self.parameters())
+        load_values, sample_type, targets = self._prepare_tensors(
+            inputs, targets
+        )
+        return tuple(
+            t.to(parameter.device)
+            for t in (load_values, sample_type, *targets)
+        )
 
     def _get_optimizer(self):
         parameters = tuple(self.parameters())
@@ -137,7 +153,7 @@ class PinnModel(nn.Module):
             for parameter in parameters
         )
         if self.optimizer is None:
-            self.optimizer = torch.optim.Adam(parameters)
+            self.optimizer = torch.optim.Adam(parameters, fused=True)
         elif signature != self._optimizer_signature:
             optimizer_state = self.optimizer.state_dict()
             parameter_positions = {
@@ -168,32 +184,27 @@ class PinnModel(nn.Module):
         verbose=0,
         shuffle=True,
     ):
-        data_loader = DataLoader(
-            self._make_data_list(x, y),
-            batch_size=batch_size,
-            shuffle=shuffle,
-        )
+        tensors = self._device_tensors(x, y)
+        n_samples = tensors[0].shape[0]
         losses = []
         self.train()
         optimizer = self._get_optimizer()
 
         for epoch in range(epochs):
-            total_loss = 0.0
-            sample_count = 0
-            for batch in data_loader:
-                predictions = self(batch)
-                targets = self._targets_from_batch(batch)
+            total_loss = torch.zeros((), dtype=tensors[0].dtype)
+            for load_values, sample_type, *targets in self._iter_batches(
+                tensors, batch_size, shuffle
+            ):
+                predictions = self((load_values, sample_type))
                 loss = self.compute_loss(predictions, targets)
 
                 optimizer.zero_grad(set_to_none=True)
                 loss.backward()
                 optimizer.step()
 
-                batch_samples = batch.num_graphs
-                total_loss += loss.detach().item() * batch_samples
-                sample_count += batch_samples
+                total_loss = total_loss + loss.detach().cpu() * len(load_values)
 
-            epoch_loss = total_loss / sample_count
+            epoch_loss = total_loss.item() / n_samples
             losses.append(epoch_loss)
             if verbose:
                 print(f"Epoch {epoch + 1}/{epochs} - loss: {epoch_loss:.6f}")
@@ -201,53 +212,45 @@ class PinnModel(nn.Module):
         return TrainingHistory(losses)
 
     def evaluate(self, x, y, batch_size=32, verbose=0):
-        data_loader = DataLoader(
-            self._make_data_list(x, y),
-            batch_size=batch_size,
-            shuffle=False,
-        )
-        total_loss = 0.0
-        sample_count = 0
+        tensors = self._device_tensors(x, y)
+        n_samples = tensors[0].shape[0]
+        total_loss = torch.zeros((), dtype=tensors[0].dtype)
         self.eval()
 
         with torch.no_grad():
-            for batch in data_loader:
-                predictions = self(batch)
-                targets = self._targets_from_batch(batch)
+            for load_values, sample_type, *targets in self._iter_batches(
+                tensors, batch_size, False
+            ):
+                predictions = self((load_values, sample_type))
                 loss = self.compute_loss(predictions, targets)
-                batch_samples = batch.num_graphs
-                total_loss += loss.item() * batch_samples
-                sample_count += batch_samples
+                total_loss = total_loss + loss.cpu() * len(load_values)
 
-        loss = total_loss / sample_count
+        loss = total_loss.item() / n_samples
         if verbose:
             print(f"Evaluation loss: {loss:.6f}")
         return loss
 
     def predict(self, x, batch_size=32, verbose=0):
-        dtype = next(self.parameters()).dtype
-        dummy_targets = [
-            torch.empty((np.shape(x[0])[0], 0), dtype=dtype)
-            for _ in self.loss_weights
-        ]
-        data_loader = DataLoader(
-            self._make_data_list(x, dummy_targets),
-            batch_size=batch_size,
-            shuffle=False,
+        parameter = next(self.parameters())
+        load_values = torch.as_tensor(x[0], dtype=parameter.dtype)
+        sample_type = torch.as_tensor(x[1], dtype=parameter.dtype)
+        if load_values.ndim != 2 or sample_type.ndim != 2:
+            raise ValueError("Inputs must be two-dimensional arrays")
+        if load_values.shape[0] != sample_type.shape[0]:
+            raise ValueError("Input arrays must contain the same number of samples")
+        tensors = (
+            load_values.to(parameter.device),
+            sample_type.to(parameter.device),
         )
         predictions = [[] for _ in self.loss_weights]
         self.eval()
 
         with torch.no_grad():
-            for batch in data_loader:
-                batch_predictions = self(batch)
-                for index, prediction in enumerate(batch_predictions):
+            for batch in self._iter_batches(tensors, batch_size, False):
+                for index, prediction in enumerate(self(batch)):
                     predictions[index].append(prediction.cpu())
 
-        result = [
-            torch.cat(output, dim=0).numpy() for output in predictions
-        ]
-        return result
+        return [torch.cat(output, dim=0).numpy() for output in predictions]
 
     def get_weights(self):
         weights = []

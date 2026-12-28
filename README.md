@@ -12,12 +12,11 @@ The checked-in workflow runs the training code from
 [`PINNs/`](PINNs/) build the training data, compute KKT residual targets, and
 define the TensorFlow model.
 
-The 39-bus case is the only end-to-end case available in this repository:
-`Data_File/39/` contains both the network parameters and the three `NN_*.csv`
-training files. Parameter definitions also exist for 118 and 162 buses, but
-their `NN_input.csv`, `NN_output_PQ.csv`, and `NN_output_V.csv` files are not
-included. The 14-bus directory contains those `NN_*.csv` files, but
-`create_example_parameters()` has no 14-bus parameter branch.
+The 14- and 39-bus cases are end-to-end cases available in this repository:
+their `Data_File/<bus>/` directories contain both the network parameters and
+the three `NN_*.csv` training files. Parameter definitions also exist for 118
+and 162 buses, but their `NN_input.csv`, `NN_output_PQ.csv`, and
+`NN_output_V.csv` files are not included.
 
 This repository does not include the MATLAB data-generation or worst-case
 guarantee scripts mentioned in the original publication workflow. Its current
@@ -40,6 +39,9 @@ python -m venv .venv
 source .venv/bin/activate
 python -m pip install numpy pandas tensorflow
 ```
+
+The model uses Keras's public `MeanAbsoluteError` loss class rather than a
+version-specific function alias.
 
 ## Run training
 

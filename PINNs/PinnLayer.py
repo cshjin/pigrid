@@ -35,6 +35,7 @@ class PinnLayer(tf.keras.layers.Layer):
         self.Lg_Max = simulation_parameters['Lg_Max']
         
         self.L_limit = simulation_parameters['true_system']['L_limit']
+        self.L_limit_mask = np.asarray(self.L_limit > 0, dtype=float)
         self.Y = simulation_parameters['true_system']['Y']
         self.Yconj = simulation_parameters['true_system']['Yconj']
         self.Ybr = simulation_parameters['true_system']['Ybr']
@@ -72,7 +73,8 @@ class PinnLayer(tf.keras.layers.Layer):
                              
         # Line Flow Violation
         Ibr = tf.transpose((self.Ybr@(self.IM@tf.transpose(Volt))))
-        KKT_error = KKT_error + tf.reduce_sum(tf.nn.relu(tf.square(Ibr[:,0:self.n_line])+tf.square(Ibr[:,self.n_line:2*self.n_line]) - self.L_limit**2), axis=1)
+        line_flow_residual = tf.square(Ibr[:,0:self.n_line])+tf.square(Ibr[:,self.n_line:2*self.n_line]) - self.L_limit**2
+        KKT_error = KKT_error + tf.reduce_sum(tf.nn.relu(line_flow_residual) * self.L_limit_mask, axis=1)
         
         
         #KKT Conditions
@@ -86,7 +88,9 @@ class PinnLayer(tf.keras.layers.Layer):
         KKT_error = KKT_error + tf.reduce_sum(tf.abs(tf.multiply(n_o_mu_v_d,self.Vmin**2 - tf.square(Volt[:,0:self.n_bus])+tf.square(Volt[:,self.n_bus:2*self.n_bus]))), axis=1)
         
         # Line Flow Violation
-        KKT_error = KKT_error + tf.reduce_sum(tf.abs(tf.multiply(n_o_mu_i_u,tf.square(Ibr[:,0:self.n_line])+tf.square(Ibr[:,self.n_line:2*self.n_line]) - self.L_limit**2)), axis=1)
+        line_dual_residual = tf.multiply(n_o_mu_i_u, line_flow_residual) * self.L_limit_mask
+        line_dual_residual = line_dual_residual + n_o_mu_i_u * (1 - self.L_limit_mask)
+        KKT_error = KKT_error + tf.reduce_sum(tf.abs(line_dual_residual), axis=1)
         
         # dL/ dP_Gen        
         KKT_error = KKT_error + tf.reduce_sum(tf.abs(n_o_mu_g_u*self.Lg_Max[1]-n_o_mu_g_d*self.Lg_Max[2]+(n_o_l_p*self.Lg_Max[0])@np.transpose(self.Map_g) - np.concatenate((self.C_Pg,self.C_Qg), axis=1)), axis=1)

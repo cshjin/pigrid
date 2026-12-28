@@ -35,8 +35,20 @@ class PinnModel(nn.Module):
             w2 * 10**-5,
         )
         self.optimizer = None
-        self._optimizer_signature = ()
-        self._optimizer_model_parameters = ()
+
+    @property
+    def optimizer(self):
+        return self._optimizer
+
+    @optimizer.setter
+    def optimizer(self, optimizer):
+        self._optimizer = optimizer
+        parameters = tuple(self.parameters()) if optimizer is not None else ()
+        self._optimizer_model_parameters = parameters
+        self._optimizer_signature = tuple(
+            (id(parameter), parameter.dtype, parameter.device)
+            for parameter in parameters
+        )
 
     def forward(self, inputs):
         if hasattr(inputs, "x") and hasattr(inputs, "x_type"):

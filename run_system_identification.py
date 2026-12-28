@@ -1,5 +1,6 @@
 import numpy as np
 import time
+from pathlib import Path
 
 from PINNs.create_example_parameters import create_example_parameters
 from PINNs.create_data import create_data
@@ -9,6 +10,8 @@ from PINNs.create_test_data import create_test_data
 
 def run_system_identification():
     n_bus=39
+    output_directory = Path('Test_output') / str(n_bus)
+    output_directory.mkdir(parents=True, exist_ok=True)
     simulation_parameters = create_example_parameters(n_bus)
 
     x_training, y_training, Lg_Max = create_data(simulation_parameters=simulation_parameters)
@@ -45,8 +48,8 @@ def run_system_identification():
     for j in range(4, 8):
         weights = model.get_weights()[2*j]
         biases = model.get_weights()[2*j+1]
-        np.savetxt('Test_output/'+str(n_bus)+'/W_p_'+str(j-4)+'.csv',weights, fmt='%s', delimiter=',')
-        np.savetxt('Test_output/'+str(n_bus)+'/b_p_'+str(j-4)+'.csv',biases, fmt='%s', delimiter=',')
+        np.savetxt(output_directory / ('W_p_'+str(j-4)+'.csv'), weights, fmt='%s', delimiter=',')
+        np.savetxt(output_directory / ('b_p_'+str(j-4)+'.csv'), biases, fmt='%s', delimiter=',')
                                 
     print("w1",lw1,"w2",lw2,"test loss", mae)
     print("test loss", mae)

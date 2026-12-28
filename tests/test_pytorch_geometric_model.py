@@ -330,6 +330,53 @@ class PinnModelTest(unittest.TestCase):
         )
         self.assertIs(self.model.optimizer, optimizer)
 
+    def test_optimizer_state_survives_conversion_after_training(self):
+        samples = np.ones((3, 4))
+        sample_types = np.ones((3, 1))
+        targets = [
+            np.zeros((3, 4)),
+            np.zeros((3, 2)),
+            np.zeros((3, 4)),
+            np.zeros((3, 2)),
+            np.zeros((3, 2)),
+            np.zeros((3, 2)),
+            np.zeros((3, 2)),
+            np.zeros((3, 1)),
+            np.zeros((3, 1)),
+        ]
+
+        self.model.fit(
+            [samples, sample_types],
+            targets,
+            epochs=1,
+            batch_size=2,
+        )
+        optimizer = self.model.optimizer
+        optimizer.param_groups[0]["lr"] = 0.0123
+        first_parameter = next(iter(self.model.parameters()))
+        previous_step = optimizer.state[first_parameter]["step"].item()
+
+        self.model.double()
+        self.model.fit(
+            [samples, sample_types],
+            targets,
+            epochs=1,
+            batch_size=2,
+        )
+
+        self.assertIs(self.model.optimizer, optimizer)
+        self.assertEqual(optimizer.param_groups[0]["lr"], 0.0123)
+        current_parameter = next(iter(self.model.parameters()))
+        self.assertIn(current_parameter, optimizer.state)
+        self.assertEqual(
+            optimizer.state[current_parameter]["exp_avg"].dtype,
+            torch.float64,
+        )
+        self.assertGreater(
+            optimizer.state[current_parameter]["step"].item(),
+            previous_step,
+        )
+
     def test_batched_double_precision_matches_direct_inference(self):
         precise_value = np.float64(1.0) + np.float64(2.0**-40)
         samples = np.full((2, 4), precise_value, dtype=np.float64)

@@ -1,14 +1,56 @@
-0# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """
 Created on Mon Jun 28 19:58:24 2021
 
 @author: rnelli
 """
 
+import multiprocessing
+import os
+from concurrent.futures import ProcessPoolExecutor
+
 import numpy as np
 from PINNs.create_example_parameters import create_example_parameters
 
-def Get_KKT_Lg(n_bus,P_Loads,P_Gens,Volts):
+
+def Get_KKT_Lg(n_bus, P_Loads, P_Gens, Volts, n_workers=None):
+    """Least-squares KKT multipliers per sample, computed in parallel chunks."""
+    n_samples = np.size(P_Loads, 0)
+    if n_workers is None:
+        n_workers = min(os.cpu_count() or 1, 16)
+    n_workers = max(1, min(n_workers, n_samples // 100))
+    if n_workers == 1:
+        return _get_kkt_lg_chunk(n_bus, P_Loads, P_Gens, Volts)
+
+    bounds = np.linspace(0, n_samples, n_workers + 1, dtype=int)
+    chunks = [
+        (n_bus, P_Loads[a:b], P_Gens[a:b], Volts[a:b])
+        for a, b in zip(bounds[:-1], bounds[1:])
+    ]
+    # Workers must start with single-threaded BLAS or lstsq oversubscribes cores.
+    blas_vars = ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS")
+    saved = {name: os.environ.get(name) for name in blas_vars}
+    os.environ.update({name: "1" for name in blas_vars})
+    try:
+        with ProcessPoolExecutor(
+            max_workers=n_workers,
+            mp_context=multiprocessing.get_context("spawn"),
+        ) as pool:
+            results = list(pool.map(_get_kkt_lg_chunk_args, chunks))
+    finally:
+        for name, value in saved.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
+    return [row for chunk in results for row in chunk]
+
+
+def _get_kkt_lg_chunk_args(args):
+    return _get_kkt_lg_chunk(*args)
+
+
+def _get_kkt_lg_chunk(n_bus,P_Loads,P_Gens,Volts):
     
     simulation_parameters = create_example_parameters(n_bus)
     

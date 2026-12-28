@@ -1,3 +1,4 @@
+import os
 import time
 from pathlib import Path
 
@@ -11,6 +12,8 @@ from PINNs.create_test_data import create_test_data
 
 
 def run_system_identification():
+    # Batches are tiny, so extra intra-op threads only add contention.
+    torch.set_num_threads(int(os.environ.get("PINN_NUM_THREADS", "1")))
     n_bus = 39
     simulation_parameters = create_example_parameters(n_bus)
     output_dir = Path("Test_output") / str(n_bus)

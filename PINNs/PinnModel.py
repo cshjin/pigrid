@@ -123,8 +123,28 @@ class PinnModel(nn.Module):
             (id(parameter), parameter.dtype, parameter.device)
             for parameter in parameters
         )
-        if self.optimizer is None or signature != self._optimizer_signature:
+        if self.optimizer is None:
             self.optimizer = torch.optim.Adam(parameters)
+        elif signature != self._optimizer_signature:
+            optimizer_state = self.optimizer.state_dict()
+            optimizer_parameter_count = sum(
+                len(group["params"]) for group in self.optimizer.param_groups
+            )
+            if optimizer_parameter_count != len(parameters):
+                raise RuntimeError(
+                    "Cannot migrate optimizer state after model parameters change"
+                )
+
+            offset = 0
+            for group in self.optimizer.param_groups:
+                group_size = len(group["params"])
+                group["params"] = list(
+                    parameters[offset : offset + group_size]
+                )
+                offset += group_size
+            self.optimizer.load_state_dict(optimizer_state)
+
+        if signature != self._optimizer_signature:
             self._optimizer_signature = signature
         return self.optimizer
 

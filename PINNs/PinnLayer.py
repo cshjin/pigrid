@@ -48,7 +48,7 @@ class PinnLayer(nn.Module):
 
         self.Vmax = float(true_system["Vmax"])
         self.Vmin = float(true_system["Vmin"])
-        c_pg = torch.as_tensor(true_system["C_Pg"], dtype=torch.float32)
+        c_pg = torch.tensor(true_system["C_Pg"], dtype=torch.float32)
         self.register_buffer(
             "generation_cost",
             torch.cat((c_pg, torch.zeros_like(c_pg)), dim=1),
@@ -61,7 +61,7 @@ class PinnLayer(nn.Module):
         self._create_power_flow_matrices()
 
     def _register_buffer(self, name, value):
-        tensor = torch.as_tensor(value, dtype=torch.float32)
+        tensor = torch.tensor(value, dtype=torch.float32)
         self.register_buffer(name, tensor)
 
     def _create_power_flow_matrices(self):

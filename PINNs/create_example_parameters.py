@@ -3,7 +3,43 @@ from numpy import genfromtxt
 import pandas as pd
 
 def create_example_parameters(n_bus: int):
- 
+
+    if n_bus == 14:
+        Gen = pd.read_csv('Data_File/14/Gen_14.csv',index_col=0)
+        g_bus=Gen.index[Gen['Pg_max']!=0].to_numpy()
+        n_gbus=len(g_bus)
+        Pg_max=Gen['Pg_max'].to_numpy().reshape((1, n_gbus))
+        Pg_min=Gen['Pg_min'].to_numpy().reshape((1, n_gbus))
+        Qg_max=Gen['Qg_max'].to_numpy().reshape((1, n_gbus))
+        Qg_min=Gen['Qg_min'].to_numpy().reshape((1, n_gbus))
+        Gen_max=np.concatenate((Pg_max,Qg_max),axis=1).reshape(1, 2*n_gbus)
+        Gen_min=np.concatenate((Pg_min,Qg_min),axis=1).reshape(1, 2*n_gbus)
+        C_Pg=Gen['C_Pg'].to_numpy().reshape((1, n_gbus))
+        Map_g = np.zeros((2*n_gbus,2*n_bus))
+        gen_no=0
+        for g in g_bus:
+            Map_g[gen_no][g-1]=1
+            Map_g[n_gbus + gen_no][n_bus + g-1]=1
+            gen_no+=1
+        In_Map_g=np.linalg.pinv(Map_g)
+        Bus = pd.read_csv('Data_File/14/Bus_14.csv')
+        l_bus=Bus['Node'].to_numpy()
+        n_lbus=len(l_bus)
+        Vmin=0.94
+        Vmax=1.06
+        Map_L = np.zeros((2*n_lbus,2*n_bus))
+        l_no=0
+        for l in l_bus:
+            Map_L[l_no][l-1]=1
+            Map_L[n_lbus+l_no][n_bus+l-1]=1
+            l_no+=1
+        Y= pd.read_csv('Data_File/14/Y.csv', header=None).to_numpy()
+        Yconj= pd.read_csv('Data_File/14/Yconj.csv', header=None).to_numpy()
+        Ybr= pd.read_csv('Data_File/14/Ybr.csv', header=None).to_numpy()
+        IM= pd.read_csv('Data_File/14/IM.csv', header=None).to_numpy()
+        n_line=int(np.size(IM,0)/2)
+        L_limit= pd.read_csv('Data_File/14/L_limit.csv', header=None).to_numpy().reshape(1, n_line)
+
     if n_bus == 39:
         Gen = pd.read_csv('Data_File/39/Gen_39.csv',index_col=0)
         g_bus=Gen.index[Gen['Pg_max']!=0].to_numpy()

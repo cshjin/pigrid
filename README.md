@@ -10,7 +10,7 @@ reproduced from the IEEE PES Power Grid Library - Optimal Power Flow, version
 The checked-in workflow runs the training code from
 [`run_system_identification.py`](run_system_identification.py). The modules in
 [`PINNs/`](PINNs/) build the training data, compute KKT residual targets, and
-define the TensorFlow model.
+define the PyTorch and PyTorch Geometric model.
 
 The 14- and 39-bus cases are end-to-end cases available in this repository:
 their `Data_File/<bus>/` directories contain both the network parameters and
@@ -29,19 +29,16 @@ The Python modules import:
 
 - NumPy
 - pandas
-- TensorFlow, including `tf.keras`
+- PyTorch
+- PyTorch Geometric
 
-Dependency versions are not pinned by this repository. For example, a virtual
-environment can be prepared with:
+Install the pinned dependencies with:
 
 ```bash
 python -m venv .venv
 source .venv/bin/activate
-python -m pip install numpy pandas tensorflow
+python -m pip install -r requirements.txt
 ```
-
-The model uses Keras's public `MeanAbsoluteError` loss class rather than a
-version-specific function alias.
 
 ## Run training
 
@@ -59,8 +56,8 @@ defined in `PINNs/create_example_parameters.py`.
 The script creates `Test_output/39/` when needed. It writes the train/test
 feature and label CSVs from the data preparation modules, followed by the
 selected generator-network weight and bias files (`W_p_0.csv` through
-`W_p_3.csv` and `b_p_0.csv` through `b_p_3.csv`). The full TensorFlow model is
-not serialized by the current script.
+`W_p_3.csv` and `b_p_0.csv` through `b_p_3.csv`). The PyTorch model state is
+serialized to `pinn_model.pt`.
 
 To run another supported parameter profile, provide all three `NN_*.csv` files
 under its `Data_File/<bus>/` directory and change `n_bus` in

@@ -1,5 +1,8 @@
 import numpy as np
 import time
+from pathlib import Path
+
+import torch
 
 from PINNs.create_example_parameters import create_example_parameters
 from PINNs.create_data import create_data
@@ -10,6 +13,8 @@ from PINNs.create_test_data import create_test_data
 def run_system_identification():
     n_bus=39
     simulation_parameters = create_example_parameters(n_bus)
+    output_dir = Path("Test_output") / str(n_bus)
+    output_dir.mkdir(parents=True, exist_ok=True)
 
     x_training, y_training, Lg_Max = create_data(simulation_parameters=simulation_parameters)
 
@@ -35,25 +40,27 @@ def run_system_identification():
                   batch_size=batch_size,
                   verbose=0,
                   shuffle=True)
-    epoch_end_time = time.time()
+        epoch_end_time = time.time()
+        print(f'Epoch schedule completed in {epoch_end_time - epoch_start_time:.1f} seconds')
 
     results = model.evaluate(x_test, y_test, verbose=0)
     
     y_pred=model.predict(x_test)
     mae=np.sum(np.absolute(y_test[0]-y_pred[0]))*100/np.sum(y_test[0])
     
+    weights_and_biases = model.get_weights()
     for j in range(4, 8):
-        weights = model.get_weights()[2*j]
-        biases = model.get_weights()[2*j+1]
-        np.savetxt('Test_output/'+str(n_bus)+'/W_p_'+str(j-4)+'.csv',weights, fmt='%s', delimiter=',')
-        np.savetxt('Test_output/'+str(n_bus)+'/b_p_'+str(j-4)+'.csv',biases, fmt='%s', delimiter=',')
+        weights = weights_and_biases[2*j]
+        biases = weights_and_biases[2*j+1]
+        np.savetxt(output_dir / f'W_p_{j-4}.csv',weights, fmt='%s', delimiter=',')
+        np.savetxt(output_dir / f'b_p_{j-4}.csv',biases, fmt='%s', delimiter=',')
                                 
     print("w1",lw1,"w2",lw2,"test loss", mae)
     print("test loss", mae)
     print(results)
     total_end_time = time.time()
     print(f'Total training time: {total_end_time - total_start_time:.1f} seconds')
-    # tf.saved_model.save(model, 'Test_output/')
+    torch.save(model.state_dict(), output_dir / "pinn_model.pt")
 
 if __name__ == "__main__":
     run_system_identification()

@@ -1,0 +1,65 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "pigrid"
+version = "0.2.0"
+description = "Physics-informed neural networks for AC optimal power flow"
+readme = "README.md"
+requires-python = ">=3.10"
+authors = [
+    { name = "Rahul Nellikkath", email = "rnelli@elektro.dtu.dk" },
+]
+keywords = ["optimal power flow", "physics-informed neural networks", "pytorch"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Intended Audience :: Science/Research",
+    "Topic :: Scientific/Engineering",
+]
+dependencies = [
+    "numpy>=1.26",
+    "pandas>=2.0",
+    "torch>=2.9",
+]
+
+[project.optional-dependencies]
+generate = [
+    "casadi>=3.6",
+]
+dev = [
+    "casadi>=3.6",
+    "pytest>=8",
+    "ruff>=0.6",
+]
+
+[project.scripts]
+pigrid = "pigrid.cli:main"
+
+[project.urls]
+Paper = "https://arxiv.org/abs/2107.00465"
+Repository = "https://github.com/cshjin/pigrid"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/pigrid"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 88
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "NPY", "D"]
+ignore = ["D105", "D107"]
+
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = ["pigrid.config.ModelConfig", "pigrid.config.RunConfig"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["D"]

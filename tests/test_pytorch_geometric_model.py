@@ -377,6 +377,82 @@ class PinnModelTest(unittest.TestCase):
             previous_step,
         )
 
+    def test_optimizer_conversion_preserves_parameter_group_membership(self):
+        samples = np.ones((3, 4))
+        sample_types = np.ones((3, 1))
+        targets = [
+            np.zeros((3, 4)),
+            np.zeros((3, 2)),
+            np.zeros((3, 4)),
+            np.zeros((3, 2)),
+            np.zeros((3, 2)),
+            np.zeros((3, 2)),
+            np.zeros((3, 2)),
+            np.zeros((3, 1)),
+            np.zeros((3, 1)),
+        ]
+
+        self.model.fit(
+            [samples, sample_types],
+            targets,
+            epochs=1,
+            batch_size=2,
+        )
+        model_parameters = list(self.model.parameters())
+        split = 10
+        optimizer = torch.optim.Adam(
+            [
+                {
+                    "params": list(reversed(model_parameters[split:])),
+                    "lr": 0.0123,
+                },
+                {
+                    "params": list(reversed(model_parameters[:split])),
+                    "lr": 0.0456,
+                },
+            ]
+        )
+        self.model.optimizer = optimizer
+        self.model.fit(
+            [samples, sample_types],
+            targets,
+            epochs=1,
+            batch_size=2,
+        )
+
+        self.model.double()
+        current_parameters = list(self.model.parameters())
+        self.model.fit(
+            [samples, sample_types],
+            targets,
+            epochs=1,
+            batch_size=2,
+        )
+
+        expected_groups = (
+            list(reversed(current_parameters[split:])),
+            list(reversed(current_parameters[:split])),
+        )
+        for actual, expected in zip(
+            optimizer.param_groups, expected_groups
+        ):
+            self.assertTrue(
+                all(
+                    actual_parameter is expected_parameter
+                    for actual_parameter, expected_parameter in zip(
+                        actual["params"], expected
+                    )
+                )
+            )
+        self.assertEqual(optimizer.param_groups[0]["lr"], 0.0123)
+        self.assertEqual(optimizer.param_groups[1]["lr"], 0.0456)
+        self.assertTrue(
+            all(
+                state["exp_avg"].dtype == torch.float64
+                for state in optimizer.state.values()
+            )
+        )
+
     def test_batched_double_precision_matches_direct_inference(self):
         precise_value = np.float64(1.0) + np.float64(2.0**-40)
         samples = np.full((2, 4), precise_value, dtype=np.float64)

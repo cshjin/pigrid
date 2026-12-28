@@ -36,6 +36,7 @@ class PinnModel(nn.Module):
         )
         self.optimizer = None
         self._optimizer_signature = ()
+        self._optimizer_model_parameters = ()
 
     def forward(self, inputs):
         if hasattr(inputs, "x") and hasattr(inputs, "x_type"):
@@ -127,25 +128,23 @@ class PinnModel(nn.Module):
             self.optimizer = torch.optim.Adam(parameters)
         elif signature != self._optimizer_signature:
             optimizer_state = self.optimizer.state_dict()
-            optimizer_parameter_count = sum(
-                len(group["params"]) for group in self.optimizer.param_groups
-            )
-            if optimizer_parameter_count != len(parameters):
-                raise RuntimeError(
-                    "Cannot migrate optimizer state after model parameters change"
+            parameter_positions = {
+                id(parameter): index
+                for index, parameter in enumerate(
+                    self._optimizer_model_parameters
                 )
-
-            offset = 0
+            }
             for group in self.optimizer.param_groups:
-                group_size = len(group["params"])
-                group["params"] = list(
-                    parameters[offset : offset + group_size]
-                )
-                offset += group_size
+                group["params"] = [
+                    parameters[parameter_positions[id(parameter)]]
+                    if id(parameter) in parameter_positions
+                    else parameter
+                    for parameter in group["params"]
+                ]
             self.optimizer.load_state_dict(optimizer_state)
 
-        if signature != self._optimizer_signature:
-            self._optimizer_signature = signature
+        self._optimizer_signature = signature
+        self._optimizer_model_parameters = parameters
         return self.optimizer
 
     def fit(
